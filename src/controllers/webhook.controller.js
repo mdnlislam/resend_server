@@ -1,5 +1,6 @@
 import { Webhook } from "svix";
 import Email from "../models/email.model.js";
+import resend from "../config/resend.js";
 
 const receiveEmail = async (req, res) => {
   try {
@@ -13,25 +14,24 @@ const receiveEmail = async (req, res) => {
       });
     }
 
-    // 2. Get raw request body
+    // 2. Get raw payload
     const payload = req.body.toString();
 
-    // 3. Create Svix webhook
+    // 3. Verify webhook signature
     const webhook = new Webhook(secret);
 
-    // 4. Verify signature
     webhook.verify(payload, {
       "svix-id": req.headers["svix-id"],
       "svix-timestamp": req.headers["svix-timestamp"],
       "svix-signature": req.headers["svix-signature"],
     });
 
-    // 5. Parse verified event
+    // 4. Parse verified event
     const event = JSON.parse(payload);
 
     console.log("Verified Event:", event);
 
-    // 6. Check event type
+    // 5. Check event type
     if (event.type !== "email.received") {
       return res.status(200).json({
         success: true,
@@ -39,14 +39,41 @@ const receiveEmail = async (req, res) => {
       });
     }
 
-    // 7. Get email data
     const data = event.data;
 
     if (!data || !data.email_id) {
       throw new Error("Email ID is missing");
     }
 
-    // 8. Save email to MongoDB
+    // 6. Get full email body from Resend
+    const { data: email, error } = await resend.emails.receiving.get(
+      data.email_id,
+    );
+
+    if (error) {
+      console.error("Resend API Error:", error);
+
+      return res.status(500).json({
+        success: false,
+        message: "Failed to retrieve email content",
+      });
+    }
+
+    if (!email) {
+      return res.status(500).json({
+        success: false,
+        message: "Email content not found",
+      });
+    }
+
+    console.log("Receiving API Error:", error);
+
+    console.log("Email Data Keys:", email ? Object.keys(email) : null);
+
+    console.log("Text Available:", Boolean(email?.text));
+    console.log("HTML Available:", Boolean(email?.html));
+
+    // 7. Save complete email to MongoDB
     await Email.findOneAndUpdate(
       { emailId: data.email_id },
       {
@@ -54,6 +81,8 @@ const receiveEmail = async (req, res) => {
         from: data.from,
         to: data.to || [],
         subject: data.subject || "",
+        text: email.text || "",
+        html: email.html || "",
       },
       {
         upsert: true,
@@ -62,10 +91,10 @@ const receiveEmail = async (req, res) => {
       },
     );
 
-    // 9. Success response
+    // 8. Success response
     return res.status(200).json({
       success: true,
-      message: "Email saved successfully",
+      message: "Email and body saved successfully",
     });
   } catch (error) {
     console.error("Webhook Error:", error);
