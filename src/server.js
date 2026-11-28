@@ -3,10 +3,11 @@ import dotenv from "dotenv";
 import cors from "cors";
 import connectDB from "./config/bd.js";
 import webhookRoutes from "./routes/webhook.routes.js";
-
+import dns from "node:dns";
 // this ---------------------
 dotenv.config();
 const app = express();
+dns.setServers(["8.8.8.8", "8.8.4.4"]);
 
 app.use(cors());
 
