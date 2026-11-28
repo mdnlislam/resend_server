@@ -4,31 +4,34 @@ import Email from "../models/email.model.js";
 const receiveEmail = async (req, res) => {
   try {
     // 1. Check webhook secret
-    if (!process.env.RESEND_WEBHOOK_SECRET) {
+    const secret = process.env.RESEND_WEBHOOK_SECRET;
+
+    if (!secret) {
       return res.status(500).json({
         success: false,
         message: "Webhook secret is not configured",
       });
     }
 
-    // 2. Create webhook instance
-    const webhook = new Webhook(process.env.RESEND_WEBHOOK_SECRET);
+    // 2. Get raw request body
+    const payload = req.body.toString();
 
-    // 3. Verify webhook signature
-    const event = webhook.verify(req.body.toString(), {
+    // 3. Create Svix webhook
+    const webhook = new Webhook(secret);
+
+    // 4. Verify signature
+    webhook.verify(payload, {
       "svix-id": req.headers["svix-id"],
       "svix-timestamp": req.headers["svix-timestamp"],
       "svix-signature": req.headers["svix-signature"],
     });
 
+    // 5. Parse verified event
+    const event = JSON.parse(payload);
+
     console.log("Verified Event:", event);
 
-    // 4. Check event
-    if (!event || !event.type) {
-      throw new Error("Webhook event is empty or invalid");
-    }
-
-    // 5. Ignore other event types
+    // 6. Check event type
     if (event.type !== "email.received") {
       return res.status(200).json({
         success: true,
@@ -36,14 +39,14 @@ const receiveEmail = async (req, res) => {
       });
     }
 
-    // 6. Get email data
+    // 7. Get email data
     const data = event.data;
 
     if (!data || !data.email_id) {
-      throw new Error("Email data or email ID is missing");
+      throw new Error("Email ID is missing");
     }
 
-    // 7. Save email to MongoDB
+    // 8. Save email to MongoDB
     await Email.findOneAndUpdate(
       { emailId: data.email_id },
       {
@@ -59,7 +62,7 @@ const receiveEmail = async (req, res) => {
       },
     );
 
-    // 8. Send success response
+    // 9. Success response
     return res.status(200).json({
       success: true,
       message: "Email saved successfully",
