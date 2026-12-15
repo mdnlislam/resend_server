@@ -1,5 +1,35 @@
 import mongoose from "mongoose";
 
+const attachmentSchema = new mongoose.Schema(
+  {
+    attachmentId: {
+      type: String,
+      required: true,
+    },
+    filename: {
+      type: String,
+      required: true,
+    },
+    contentType: {
+      type: String,
+      required: true,
+    },
+    size: {
+      type: Number,
+      required: true,
+    },
+    objectKey: {
+      type: String,
+      required: true,
+    },
+    bucket: {
+      type: String,
+      required: true,
+    },
+  },
+  { _id: false },
+);
+
 const emailSchema = new mongoose.Schema(
   {
     emailId: {
@@ -31,6 +61,11 @@ const emailSchema = new mongoose.Schema(
     html: {
       type: String,
       default: "",
+    },
+
+    attachments: {
+      type: [attachmentSchema],
+      default: [],
     },
   },
   { timestamps: true },

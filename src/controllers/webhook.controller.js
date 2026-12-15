@@ -1,6 +1,8 @@
 import { Webhook } from "svix";
 import Email from "../models/email.model.js";
 import resend from "../config/resend.js";
+import r2 from "../config/r2.js"; // আপনার R2 S3Client ফাইলের সঠিক পাথ দিন
+import { PutObjectCommand } from "@aws-sdk/client-s3";
 
 const receiveEmail = async (req, res) => {
   try {
@@ -67,22 +69,131 @@ const receiveEmail = async (req, res) => {
     }
 
     console.log("Receiving API Error:", error);
-
     console.log("Email Data Keys:", email ? Object.keys(email) : null);
-
     console.log("Text Available:", Boolean(email?.text));
     console.log("HTML Available:", Boolean(email?.html));
 
-    // 7. Save complete email to MongoDB
+    // 7. Get attachment list from Resend
+    const { data: attachmentList, error: attachmentError } =
+      await resend.emails.receiving.attachments.list({
+        emailId: data.email_id,
+      });
+
+    if (attachmentError) {
+      console.error("Attachment API Error:", attachmentError);
+
+      return res.status(500).json({
+        success: false,
+        message: "Failed to retrieve attachment list",
+      });
+    }
+
+    console.log(
+      "Attachment List Response:",
+      JSON.stringify(attachmentList, null, 2),
+    );
+
+    const savedAttachments = [];
+    const bucketName = process.env.R2_BUCKET_NAME;
+
+    if (!bucketName) {
+      throw new Error("R2_BUCKET_NAME is not configured");
+    }
+
+    // 8. Upload Image and PDF to Cloudflare R2
+    for (const attachment of attachmentList?.data || []) {
+      try {
+        const contentType = attachment.content_type || "";
+
+        // Only Image and PDF allowed
+        const isImage = contentType.startsWith("image/");
+        const isPdf = contentType === "application/pdf";
+
+        if (!isImage && !isPdf) {
+          console.log("Unsupported file:", attachment.filename);
+          continue;
+        }
+
+        // Maximum file size: 20 MB
+        if (attachment.size > 20 * 1024 * 1024) {
+          console.log("File too large:", attachment.filename);
+          continue;
+        }
+
+        if (!attachment.download_url) {
+          console.log("Download URL missing:", attachment.filename);
+          continue;
+        }
+
+        // 9. Download file from Resend
+        const response = await fetch(attachment.download_url);
+
+        if (!response.ok) {
+          throw new Error(`Download failed: ${attachment.filename}`);
+        }
+
+        const buffer = Buffer.from(await response.arrayBuffer());
+
+        if (buffer.length > 20 * 1024 * 1024) {
+          console.log("Downloaded file too large:", attachment.filename);
+          continue;
+        }
+
+        // 10. Create safe file name
+        const safeFilename = (attachment.filename || "attachment").replace(
+          /[^a-zA-Z0-9._-]/g,
+          "_",
+        );
+
+        const objectKey = `${data.email_id}/${attachment.id}/${safeFilename}`;
+
+        // 11. Upload to Cloudflare R2
+        await r2.send(
+          new PutObjectCommand({
+            Bucket: bucketName,
+            Key: objectKey,
+            Body: buffer,
+            ContentType: contentType,
+            ContentLength: buffer.length,
+          }),
+        );
+
+        // 12. Save attachment information
+        savedAttachments.push({
+          attachmentId: attachment.id,
+          filename: safeFilename,
+          contentType: contentType,
+          size: buffer.length,
+          objectKey: objectKey,
+          bucket: bucketName,
+        });
+
+        console.log("R2 Upload Success:", safeFilename);
+      } catch (attachmentError) {
+        console.error(
+          "Attachment Upload Error:",
+          attachment.filename,
+          attachmentError,
+        );
+
+        // Stop processing if an upload fails
+        throw attachmentError;
+      }
+    }
+
+    // 13. Save complete email and attachments to MongoDB
     await Email.findOneAndUpdate(
       { emailId: data.email_id },
       {
-        emailId: data.email_id,
-        from: data.from,
-        to: data.to || [],
-        subject: data.subject || "",
-        text: email.text || "",
-        html: email.html || "",
+        $set: {
+          emailId: data.email_id,
+          from: data.from,
+          to: data.to || [],
+          subject: data.subject || "",
+          text: email.text || "",
+          html: email.html || "",
+          attachments: savedAttachments,
+        },
       },
       {
         upsert: true,
@@ -91,15 +202,16 @@ const receiveEmail = async (req, res) => {
       },
     );
 
-    // 8. Success response
+    // 14. Success response
     return res.status(200).json({
       success: true,
-      message: "Email and body saved successfully",
+      message: "Email and attachments saved successfully",
+      attachmentsUploaded: savedAttachments.length,
     });
   } catch (error) {
     console.error("Webhook Error:", error);
 
-    return res.status(400).json({
+    return res.status(500).json({
       success: false,
       message: error.message,
     });

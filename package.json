@@ -1,15 +1,16 @@
 {
   "type": "module",
   "scripts": {
-    "dev": "node --watch src/server.js",
-    "start": "node src/server.js"
+    "dev": "nodemon src/server.js",
+    "start": "nodemon src/server.js"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1189.0",
     "cors": "^2.8.6",
     "dotenv": "^18.0.10",
     "express": "^5.3.0",
-    "mongoose": "^9.13.1",
-    "resend": "^6.4.0",
-    "svix": "^2.11.1"
+    "mongoose": "^9.13.5",
+    "resend": "^6.45.0",
+    "svix": "^2.11.2"
   }
 }
