@@ -67,6 +67,39 @@ const emailSchema = new mongoose.Schema(
       type: [attachmentSchema],
       default: [],
     },
+
+    // "inbound" = received email, "outbound" = sent email
+    direction: {
+      type: String,
+      enum: ["inbound", "outbound"],
+      default: "inbound",
+      index: true,
+    },
+
+    cc: {
+      type: [String],
+      default: [],
+    },
+
+    bcc: {
+      type: [String],
+      default: [],
+    },
+
+    replyTo: {
+      type: [String],
+      default: [],
+    },
+
+    // Latest status of a sent email (sent, delivered, bounced, ...)
+    status: {
+      type: String,
+      default: "",
+    },
+
+    lastEventAt: {
+      type: Date,
+    },
   },
   { timestamps: true },
 );
