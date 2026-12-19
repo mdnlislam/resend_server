@@ -32,8 +32,7 @@ const saveReceivedEmail = async (data) => {
   );
 
   // 4. MongoDB-তে সেভ
-  const runUpsert = () =>
-    Email.findOneAndUpdate(
+  await Email.findOneAndUpdate(
     { emailId: data.email_id },
     {
       $set: {
@@ -47,24 +46,7 @@ const saveReceivedEmail = async (data) => {
         attachments,
       },
     },
-    { upsert: true, returnDocument: "after", runValidators: true },
-  );
-
-  // একই ইভেন্ট একসাথে দুবার এলে duplicate key (11000) হতে পারে, তখন আরেকবার চেষ্টা
-  try {
-    await runUpsert();
-  } catch (err) {
-    if (err?.code !== 11000) throw err;
-    await runUpsert();
-  }
-
-  console.log(
-    "Received email saved:",
-    data.email_id,
-    "attachments:",
-    attachments.length,
-    "/",
-    attachmentList?.data?.length || 0,
+    { upsert: true, new: true, runValidators: true },
   );
 
   return attachments.length;
