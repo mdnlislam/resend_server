@@ -2,6 +2,16 @@ import Email from "../models/email.model.js";
 import resend from "../config/resend.js";
 import uploadAttachmentsToR2 from "../utils/uploadToR2.js";
 
+// একই ইমেইলের দুটো ইভেন্ট একসাথে এলে duplicate key (11000) হতে পারে, তখন আরেকবার চেষ্টা
+const upsertWithRetry = async (run) => {
+  try {
+    return await run();
+  } catch (err) {
+    if (err?.code !== 11000) throw err;
+    return await run();
+  }
+};
+
 // email.sent ইভেন্ট: Postman / Resend API দিয়ে পাঠানো ইমেইল ডাটাবেসে সেভ করে
 export const saveSentEmail = async (data, eventCreatedAt) => {
   // 1. Resend থেকে পুরো পাঠানো ইমেইল (text, html, cc, bcc) আনা
@@ -30,7 +40,8 @@ export const saveSentEmail = async (data, eventCreatedAt) => {
   );
 
   // 4. MongoDB-তে সেভ
-  await Email.findOneAndUpdate(
+  await upsertWithRetry(() =>
+    Email.findOneAndUpdate(
     { emailId: data.email_id },
     {
       $set: {
@@ -52,7 +63,17 @@ export const saveSentEmail = async (data, eventCreatedAt) => {
         lastEventAt: eventCreatedAt ? new Date(eventCreatedAt) : new Date(),
       },
     },
-    { upsert: true, new: true, runValidators: true },
+    { upsert: true, returnDocument: "after", runValidators: true },
+    ),
+  );
+
+  console.log(
+    "Sent email saved:",
+    data.email_id,
+    "attachments:",
+    attachments.length,
+    "/",
+    attachmentList?.data?.length || 0,
   );
 
   return attachments.length;
@@ -81,8 +102,10 @@ export const updateSentEmailStatus = async (status, data, eventCreatedAt) => {
           subject: data.subject || "",
         },
       },
-      { upsert: true, new: true },
+      { upsert: true, returnDocument: "after" },
     );
+
+    console.log("Status updated:", data.email_id, status);
   } catch (err) {
     // 11000 = ডাটাবেসে আরও নতুন status আছে, এই পুরোনো ইভেন্ট বাদ
     if (err?.code !== 11000) throw err;

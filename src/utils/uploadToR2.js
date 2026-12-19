@@ -3,6 +3,35 @@ import r2 from "../config/r2.js";
 
 const MAX_FILE_SIZE = 20 * 1024 * 1024; // 20 MB
 
+// ফাইলের extension থেকে content type
+const EXTENSION_TYPES = {
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  png: "image/png",
+  gif: "image/gif",
+  webp: "image/webp",
+  bmp: "image/bmp",
+  svg: "image/svg+xml",
+  heic: "image/heic",
+  heif: "image/heif",
+  pdf: "application/pdf",
+};
+
+// Resend content_type না দিলে (বা octet-stream দিলে) extension দেখে type বের করে
+const resolveContentType = (attachment) => {
+  const given = (attachment.content_type || "")
+    .toLowerCase()
+    .split(";")[0]
+    .trim();
+
+  if (given && given !== "application/octet-stream") {
+    return given;
+  }
+
+  const ext = (attachment.filename || "").split(".").pop().toLowerCase();
+  return EXTENSION_TYPES[ext] || given;
+};
+
 // Resend থেকে ছবি/PDF attachment ডাউনলোড করে Cloudflare R2-তে আপলোড করে
 const uploadAttachmentsToR2 = async (emailId, attachments) => {
   const bucketName = process.env.R2_BUCKET_NAME;
@@ -14,14 +43,19 @@ const uploadAttachmentsToR2 = async (emailId, attachments) => {
   const savedAttachments = [];
 
   for (const attachment of attachments || []) {
-    const contentType = attachment.content_type || "";
+    const contentType = resolveContentType(attachment);
 
     // শুধু Image আর PDF
     const isImage = contentType.startsWith("image/");
     const isPdf = contentType === "application/pdf";
 
     if (!isImage && !isPdf) {
-      console.log("Unsupported file:", attachment.filename);
+      console.log(
+        "Unsupported file:",
+        attachment.filename,
+        "content_type:",
+        attachment.content_type,
+      );
       continue;
     }
 
